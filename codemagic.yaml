@@ -1,0 +1,87 @@
+workflows:
+  ios-release:
+    name: 3105 IPA (unsigned)
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Build unsigned IPA
+        script: |
+          set -eo pipefail
+          echo "== Onde o Codemagic esta =="
+          pwd
+          ls -la
+          echo "== Procurando o projeto =="
+          find . -maxdepth 4 \( -name "*.xcodeproj" -o -name "*.xcworkspace" \) -print
+          PROJECT="$(find . -maxdepth 4 -name 'ThreeOneOSFive.xcodeproj' -print -quit)"
+          if [ -z "$PROJECT" ]; then
+            echo "ERRO: ThreeOneOSFive.xcodeproj nao foi encontrado no repositorio."
+            find . -maxdepth 4 -print | head -n 200
+            exit 1
+          fi
+          echo "PROJECT=$PROJECT"
+          cd "$(dirname "$PROJECT")"
+          pwd
+          ls -la
+          xcodebuild -version || true
+          echo "== Schemes que o Xcode enxerga =="
+          xcodebuild -list -project ThreeOneOSFive.xcodeproj || true
+          echo "== Compilando (log completo em build.log) =="
+          BUILD_OK=1
+          if [ -f "ThreeOneOSFive.xcodeproj/xcshareddata/xcschemes/3105.xcscheme" ]; then
+            xcodebuild \
+              -project ThreeOneOSFive.xcodeproj \
+              -scheme 3105 \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath "$CM_BUILD_DIR/build" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build > "$CM_BUILD_DIR/build.log" 2>&1 || BUILD_OK=0
+          else
+            echo "Scheme 3105 nao compartilhado, compilando pelo target..."
+            xcodebuild \
+              -project ThreeOneOSFive.xcodeproj \
+              -target 3105 \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath "$CM_BUILD_DIR/build" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build > "$CM_BUILD_DIR/build.log" 2>&1 || BUILD_OK=0
+          fi
+          if [ "$BUILD_OK" != "1" ]; then
+            echo "== ERRO DE COMPILACAO - ultimas 120 linhas do log =="
+            tail -n 120 "$CM_BUILD_DIR/build.log" || true
+            echo "== Linhas com error: =="
+            grep -n "error:" "$CM_BUILD_DIR/build.log" | head -n 80 || true
+            exit 1
+          fi
+          echo "Build OK"
+          echo "== Procurando o .app gerado =="
+          APP="$(find "$CM_BUILD_DIR/build/Build/Products" -maxdepth 3 -name '3105.app' -print -quit)"
+          if [ -z "$APP" ]; then
+            echo "ERRO: 3105.app nao foi gerado."
+            find "$CM_BUILD_DIR/build/Build/Products" -maxdepth 3 -print || true
+            exit 1
+          fi
+          echo "APP=$APP"
+          ls -lh "$APP"
+          echo "== Pacotes .3105 dentro do .app (se aparecer pasta, tudo bem) =="
+          find "$APP" -name "*.3105" -print -exec ls -lh {} \; || true
+          echo "== Montando a IPA =="
+          rm -rf "$CM_BUILD_DIR/Payload"
+          mkdir -p "$CM_BUILD_DIR/Payload" "$CM_BUILD_DIR/output"
+          cp -R "$APP" "$CM_BUILD_DIR/Payload/"
+          cd "$CM_BUILD_DIR"
+          zip -qry 3105.ipa Payload
+          cp 3105.ipa "$CM_BUILD_DIR/output/3105.ipa"
+          ls -lh 3105.ipa "$CM_BUILD_DIR/output/3105.ipa"
+    artifacts:
+      - output/3105.ipa
+      - 3105.ipa
